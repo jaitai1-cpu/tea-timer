@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>泡茶計時器</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="泡茶">
+<meta name="theme-color" content="#1b130c">
+<meta name="claude:search" content="手機用的泡茶計時器，依序計時六泡：90、60、70、80、90、100 秒。按開始倒數，時間到會響鈴並自動跳到下一泡，每泡秒數可自行調整並記住。茶湯琥珀色的大圓環倒數畫面，類似功夫茶、烏龍茶沖泡計時器。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6efe2,#1b130c);--ink:light-dark(#2a1a0e,#f3e7d3);--tea:#b8691e;--leaf:light-dark(#3f6b3a,#8fbf7f);--soft:light-dark(#e9dcc4,#2e2117);--dim:light-dark(#7a6450,#b39d84)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+main{max-width:520px;margin:0 auto;padding:20px 16px 32px;display:flex;flex-direction:column;align-items:center;gap:18px}
+h1{font:600 32px/1.05 "Noto Serif TC",serif;margin:4px 0 0}
+.ring{position:relative;width:min(78vw,340px);aspect-ratio:1}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:14}
+#track{stroke:var(--soft)}
+#arc{stroke:var(--tea);stroke-linecap:round;transition:stroke-dashoffset .25s linear}
+.center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#steep{font-size:18px;color:var(--dim)}
+#time{font:600 76px/1 "Noto Serif TC",serif;font-variant-numeric:tabular-nums}
+#msg{font-size:16px;color:var(--leaf);min-height:24px;font-weight:600}
+.done #arc{stroke:var(--leaf)}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;width:100%}
+button{font:inherit;font-weight:600;border:0;border-radius:999px;min-height:48px;padding:0 22px;cursor:pointer;background:var(--soft);color:var(--ink)}
+button:focus-visible{outline:3px solid var(--tea);outline-offset:2px}
+#go{background:var(--tea);color:#fff;font-size:20px;min-width:150px;min-height:60px}
+.steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;width:100%}
+.steps button{border-radius:12px;padding:8px 0;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.2;font-size:13px;font-weight:400}
+.steps b{font-size:17px}
+.steps .on{background:var(--tea);color:#fff}
+.steps .past{opacity:.5}
+details{width:100%;background:var(--soft);border-radius:14px;padding:12px 16px}
+summary{cursor:pointer;font-weight:600;min-height:28px}
+.edit{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.edit label{display:flex;flex-direction:column;font-size:13px;color:var(--dim)}
+.edit input{font:16px inherit;padding:8px;border-radius:8px;border:1px solid var(--dim);background:var(--bg);color:var(--ink);width:100%}
+.note{font-size:13px;color:var(--dim);text-align:center;margin:0}
+@media(prefers-reduced-motion:reduce){#arc{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>泡茶計時器</h1>
+<div class="ring" id="ring">
+<svg viewBox="0 0 200 200"><circle id="track" cx="100" cy="100" r="88"/><circle id="arc" cx="100" cy="100" r="88"/></svg>
+<div class="center"><div id="steep">第 1 泡</div><div id="time">1:30</div><div id="msg"></div></div>
+</div>
+<div class="row"><button id="go">開始</button></div>
+<div class="row"><button id="minus">−10 秒</button><button id="plus">+10 秒</button><button id="reset">重來這泡</button><button id="restart">從第 1 泡</button></div>
+<div class="steps" id="steps"></div>
+<details><summary>調整每泡秒數</summary><div class="edit" id="edit"></div><div class="row" style="margin-top:12px"><button id="def">恢復預設</button></div></details>
+<p class="note">點下面的泡數可以直接跳到那一泡。計時中請讓螢幕保持亮著，鈴聲才會準時響。</p>
+</main>
+<script>
+{
+const DEF=[90,60,70,80,90,100];
+let times=DEF.slice();
+try{const s=JSON.parse(localStorage.getItem('teaTimes'));if(Array.isArray(s)&&s.length===6&&s.every(n=>n>0))times=s}catch(e){}
+let idx=0,left=times[0],total=times[0],end=0,tick=null,ac=null,lock=null;
+const $=id=>document.getElementById(id);
+const arc=$('arc'),C=2*Math.PI*88;
+arc.style.strokeDasharray=C;
+const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+function save(){try{localStorage.setItem('teaTimes',JSON.stringify(times))}catch(e){}}
+function draw(){
+  $('time').textContent=fmt(Math.max(0,Math.ceil(left)));
+  $('steep').textContent='第 '+(idx+1)+' 泡';
+  arc.style.strokeDashoffset=C*(1-Math.max(0,left)/total);
+  $('go').textContent=tick?'暫停':(left<total&&left>0?'繼續':'開始');
+  $('steps').innerHTML=times.map((t,i)=>'<button data-i="'+i+'" class="'+(i===idx?'on':i<idx?'past':'')+'">第'+(i+1)+'泡<b>'+t+'</b></button>').join('');
+}
+function drawEdit(){$('edit').innerHTML=times.map((t,i)=>'<label>第 '+(i+1)+' 泡（秒）<input type="number" inputmode="numeric" min="5" max="900" id="t'+i+'" value="'+t+'"></label>').join('')}
+function beep(){
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    [0,.45,.9].forEach(d=>{const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=880;o.connect(g);g.connect(ac.destination);const t=ac.currentTime+d;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.5,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+.35);o.start(t);o.stop(t+.4)});
+  }catch(e){}
+  try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])}catch(e){}
+}
+async function keepAwake(on){
+  try{if(on&&'wakeLock' in navigator&&!lock)lock=await navigator.wakeLock.request('screen');if(!on&&lock){lock.release();lock=null}}catch(e){}
+}
+function stop(){clearInterval(tick);tick=null;keepAwake(false)}
+function step(){
+  left=(end-Date.now())/1000;
+  if(left<=0){
+    left=0;stop();beep();$('ring').classList.add('done');
+    $('msg').textContent=idx<5?'出湯！':'六泡完成';
+    if(idx<5){idx++;total=left=times[idx];setTimeout(()=>{$('ring').classList.remove('done');draw()},2500)}
+  }
+  draw();
+}
+function setStep(i){stop();idx=i;total=left=times[i];$('msg').textContent='';$('ring').classList.remove('done');draw()}
+$('go').onclick=()=>{
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
+  if(tick){stop();draw();return}
+  if(left<=0)setStep(idx);
+  $('msg').textContent='';$('ring').classList.remove('done');
+  end=Date.now()+left*1000;tick=setInterval(step,200);keepAwake(true);draw();
+};
+function adj(d){left=Math.max(1,left+d);total=Math.max(total,left);if(tick)end=Date.now()+left*1000;draw()}
+$('minus').onclick=()=>adj(-10);
+$('plus').onclick=()=>adj(10);
+$('reset').onclick=()=>setStep(idx);
+$('restart').onclick=()=>setStep(0);
+$('steps').onclick=e=>{const b=e.target.closest('button');if(b)setStep(+b.dataset.i)};
+$('edit').oninput=e=>{const i=+e.target.id.slice(1),v=parseInt(e.target.value,10);if(v>0){times[i]=v;save();if(i===idx&&!tick)setStep(i);else draw()}};
+$('def').onclick=()=>{times=DEF.slice();save();drawEdit();setStep(idx)};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&tick){lock=null;keepAwake(true);step()}});
+drawEdit();draw();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
