@@ -59,7 +59,7 @@ summary{cursor:pointer;font-weight:600;min-height:28px}
 <div class="row"><button id="go">開始</button></div>
 <div class="row"><button id="minus">−10 秒</button><button id="plus">+10 秒</button><button id="reset">重來這泡</button><button id="restart">從第 1 泡</button></div>
 <div class="steps" id="steps"></div>
-<details><summary>選擇鈴聲（點一下試聽）</summary><div class="snd" id="snd"></div></details>
+<details><summary>選擇提醒聲音（點一下試聽）</summary><div class="snd" id="snd"></div></details>
 <details><summary>調整每泡秒數</summary><div class="edit" id="edit"></div><div class="row" style="margin-top:12px"><button id="def">恢復預設</button></div></details>
 <p class="note">點下面的泡數可以直接跳到那一泡。計時中請讓螢幕保持亮著，鈴聲才會準時響。</p>
 </main>
@@ -89,18 +89,34 @@ function tone(f,at,dur,vol,type,f2){
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.008);g.gain.exponentialRampToValueAtTime(.0005,t+dur);
   o.start(t);o.stop(t+dur+.05);
 }
-const PENTA=[523,587,659,784,880,1047,1175,1319,1568,1760];
 const SOUNDS=[
-  {n:'清脆嗶嗶',d:'簡單三聲提醒',p:()=>{[0,.45,.9].forEach(d=>tone(880,d,.35,.5))}},
-  {n:'頌缽',d:'低沉悠長的缽聲',p:()=>{[0,2.2].forEach(d=>{tone(216,d,4,.45);tone(583,d,3,.18);tone(1180,d,2,.08);tone(1950,d,1.2,.04)})}},
-  {n:'風鈴',d:'清亮的叮叮噹噹',p:()=>{for(let i=0;i<14;i++){const f=PENTA[4+Math.floor(Math.random()*6)];tone(f*2,i*.17+Math.random()*.08,1.6,.16);tone(f*5.4,i*.17,.4,.03)}}},
-  {n:'木魚',d:'叩叩叩的木頭聲',p:()=>{[0,.32,.64,1.3,1.62,1.94].forEach(d=>{tone(720,d,.12,.7,'sine',420);tone(1400,d,.04,.2,'triangle')})}},
-  {n:'古箏',d:'上行五聲音階撥弦',p:()=>{[0,1,2,3,4,5,4,5].forEach((k,i)=>{const t=i<6?i*.18:1.3+(i-6)*.3;tone(PENTA[k],t,1.4,.35,'triangle');tone(PENTA[k]*2,t,.5,.08)})}}
+  {n:'涵涵',d:'標準、清楚'},
+  {n:'雅婷',d:'標準、柔和'},
+  {n:'活潑涵涵',d:'音調高、說得快'},
+  {n:'溫柔雅婷',d:'慢慢說、聲音低一點'},
+  {n:'俏皮雅婷',d:'音調高、輕快'}
 ];
+const raw=[],buf=[];
+SOUNDS.forEach((s,i)=>{raw[i]=fetch('v'+(i+1)+'.wav').then(r=>r.arrayBuffer()).catch(()=>null)});
+async function getBuf(i){
+  if(buf[i])return buf[i];
+  const a=await raw[i];if(!a)return null;
+  buf[i]=await new Promise((ok,no)=>ac.decodeAudioData(a.slice(0),ok,no));
+  return buf[i];
+}
 let sound=0;try{const v=+localStorage.getItem('teaSound');if(v>=0&&v<SOUNDS.length)sound=v}catch(e){}
 function drawSnd(){$('snd').innerHTML=SOUNDS.map((s,i)=>'<button data-s="'+i+'" class="'+(i===sound?'on':'')+'">'+s.n+'<span>'+(i===sound?'使用中':s.d)+'</span></button>').join('')}
+async function say(times){
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();
+    const b=await getBuf(sound);
+    if(!b){[0,.45,.9].forEach(d=>tone(880,d,.35,.5));return}
+    let t=ac.currentTime+.05;
+    for(let k=0;k<times;k++){const s=ac.createBufferSource(),g=ac.createGain();g.gain.value=1.6;s.buffer=b;s.connect(g);g.connect(ac.destination);s.start(t);t+=b.duration+.8}
+  }catch(e){}
+}
 function beep(){
-  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();SOUNDS[sound].p()}catch(e){}
+  say(2);
   try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])}catch(e){}
 }
 async function keepAwake(on){
@@ -133,7 +149,7 @@ $('steps').onclick=e=>{const b=e.target.closest('button');if(b)setStep(+b.datase
 $('edit').oninput=e=>{const i=+e.target.id.slice(1),v=parseInt(e.target.value,10);if(v>0){times[i]=v;save();if(i===idx&&!tick)setStep(i);else draw()}};
 $('def').onclick=()=>{times=DEF.slice();save();drawEdit();setStep(idx)};
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&tick){lock=null;keepAwake(true);step()}});
-$('snd').onclick=e=>{const b=e.target.closest('button');if(!b)return;sound=+b.dataset.s;try{localStorage.setItem('teaSound',sound)}catch(x){}drawSnd();beep()};
+$('snd').onclick=e=>{const b=e.target.closest('button');if(!b)return;sound=+b.dataset.s;try{localStorage.setItem('teaSound',sound)}catch(x){}drawSnd();say(1)};
 drawSnd();drawEdit();draw();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
