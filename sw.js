@@ -1,9 +1,30 @@
-const V='tea-v4',F=['./','index.html','manifest.json','icon-180.png','icon-512.png','v1.wav','v2.wav','v3.wav','v4.wav','v5.wav'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(F)));self.skipWaiting()});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))));self.clients.claim()});
-// 有網路就拿最新版並更新快取；沒網路才用快取
-self.addEventListener('fetch',e=>{
-  if(e.request.method!=='GET')return;
-  e.respondWith(fetch(e.request).then(r=>{const c=r.clone();caches.open(V).then(x=>x.put(e.request,c));return r})
-    .catch(()=>caches.match(e.request,{ignoreSearch:true}).then(r=>r||caches.match('./'))));
+const CACHE='tea-timer-45277a1fdd75';
+const local=['./','./index.html','./manifest.json','./icon-180.png','./icon-512.png'];
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const cache=await caches.open(CACHE);
+ await cache.addAll(local.map(path=>new Request(path,{cache:'reload'})));
+ await self.skipWaiting();
+})()));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ const old=await caches.keys();
+ await Promise.all(old.filter(k=>k!==CACHE&&(/^tea-v[1-4]$/.test(k)||k.startsWith('tea-timer-'))).map(k=>caches.delete(k)));
+ await self.clients.claim();
+})()));
+self.addEventListener('fetch',event=>{
+ const request=event.request;
+ if(request.method!=='GET'||!request.url.startsWith(self.registration.scope))return;
+ const key=new URL(request.url);key.search='';
+ if(!local.some(path=>new URL(path,self.registration.scope).href===key.href))return;
+ event.respondWith((async()=>{
+  const cache=await caches.open(CACHE);
+  try{
+   const response=await fetch(request,{cache:'no-cache'});
+   if(response.ok){
+    const copy=response.clone();
+    try{await cache.put(key.href,copy)}catch{}
+    return response;
+   }
+   return await cache.match(key.href)||response;
+  }catch{return await cache.match(key.href)||Response.error()}
+ })());
 });
